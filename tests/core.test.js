@@ -44,6 +44,18 @@ eq('과거 기록은 종료일 필요', !!C.checkPeriod(P, { start: '2026-09-01'
 eq('자기 자신 수정은 겹침 아님', C.checkPeriod(P, { start: '2026-11-27', end: '2026-12-02' }, T, P[2]), null);
 eq('끝나지 않은 기록이 있으면 새로 시작 불가', !!C.checkPeriod([{ start: '2026-12-01', end: null }], { start: T, end: null }, T), true);
 
+const F = C.forecast([{ start: '2026-11-24', end: '2026-11-28' }, { start: '2026-12-22', end: '2026-12-26' }], T);
+eq('28일 주기 배란일·가임기', F.windows[1], { start: '2026-12-22', from: '2026-12-31', ovulation: '2027-01-05', to: '2027-01-06' });
+eq('지난 주기는 실제 시작일 기준', F.windows[0].ovulation, '2026-12-08');
+eq('예정 생리 3번', F.periods, [{ start: '2027-01-19', end: '2027-01-23' }, { start: '2027-02-16', end: '2027-02-20' }, { start: '2027-03-16', end: '2027-03-20' }]);
+eq('다음 주기 배란일', F.windows.map((w) => w.ovulation), ['2026-12-08', '2027-01-05', '2027-02-02', '2027-03-02']);
+const late = C.forecast(P, T);
+eq('예정일이 지나면 더 예측하지 않음', [late.periods.length, late.windows.some((w) => w.to >= T)], [0, false]);
+const short = C.forecast([{ start: '2026-12-08', end: '2026-12-10' }, { start: '2026-12-25', end: null }], T).windows;
+eq('짧은 주기는 시작일보다 앞서지 않음', [short[1].from, short[1].ovulation], ['2026-12-25', '2026-12-28']);
+eq('기록 누락 구간은 배란일을 계산하지 않음', C.forecast([{ start: '2026-08-01', end: '2026-08-05' }, { start: '2026-12-22', end: null }], T).windows.length, 3);
+eq('기록이 없으면 예측 없음', C.forecast([], T), { periods: [], windows: [] });
+
 const open = [{ start: '2026-12-28', end: null }];
 eq('진행 중 표시', [!!C.periodOn(open, T, T), !!C.periodOn(open, '2026-12-30', T)], [true, false]);
 eq('종료일 없으면 10일까지만 표시', C.shownEnd({ start: '2026-12-01', end: null }, T), '2026-12-10');

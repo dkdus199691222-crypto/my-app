@@ -14,6 +14,10 @@
   const CYCLE_MAX = 60;
   const OPEN_MAX = 10; // 종료일을 안 적은 생리를 화면에 표시하는 최대 일수
   const PERIOD_MAX = 30;
+  // 달력 계산법: 배란일은 다음 생리 시작 14일 전, 가임기는 배란 5일 전부터 1일 후까지로 본다.
+  const LUTEAL = 14;
+  const FERTILE_BEFORE = 5;
+  const FERTILE_AFTER = 1;
 
   // ---------- 날짜 ('YYYY-MM-DD' 문자열로 다룬다) ----------
   const pad = (n) => String(n).padStart(2, '0');
@@ -138,6 +142,34 @@
     return Object.assign({ date, daysUntil: diffDays(today, date), lastStart: last.start, dayOfCycle: diffDays(last.start, today) + 1 }, stats);
   }
 
+  function fertileWindow(start, nextStart) {
+    const ovulation = addDays(nextStart, -LUTEAL);
+    const from = addDays(ovulation, -FERTILE_BEFORE);
+    return { start, from: from < start ? start : from, ovulation, to: addDays(ovulation, FERTILE_AFTER) };
+  }
+  // 지난 주기는 실제 다음 시작일로, 이번 주기부터는 평균 주기로 계산한다.
+  // 예정일이 지났는데 시작 기록이 없으면 그 뒤는 알 수 없으므로 더 예측하지 않는다.
+  function forecast(periods, today, cycles = 3) {
+    const p = prediction(periods, today);
+    if (!p) return { periods: [], windows: [] };
+    const starts = sortPeriods(periods).map((q) => q.start);
+    const windows = [];
+    for (let i = 1; i < starts.length; i++) {
+      const gap = diffDays(starts[i - 1], starts[i]);
+      if (gap >= CYCLE_MIN && gap <= CYCLE_MAX) windows.push(fertileWindow(starts[i - 1], starts[i]));
+    }
+    windows.push(fertileWindow(p.lastStart, p.date));
+    const expected = [];
+    if (p.daysUntil >= 0) {
+      for (let i = 0; i < cycles; i++) {
+        const start = addDays(p.date, i * p.cycle);
+        expected.push({ start, end: addDays(start, (p.length || 1) - 1) });
+        if (i < cycles - 1) windows.push(fertileWindow(start, addDays(start, p.cycle)));
+      }
+    }
+    return { periods: expected, windows };
+  }
+
   // ---------- 저장본·백업 검증: 형식이 틀리면 예외를 던진다 ----------
   function sanitize(raw) {
     const fail = (why) => { throw new Error(why); };
@@ -146,7 +178,7 @@
     const out = emptyData();
     if (raw.goal != null) {
       const g = parseWeight(raw.goal);
-      if (g == null) fail('목표 몸무게 값이 올바르지 않아요.');
+      if (g == null) fail('희망 몸무게 값이 올바르지 않아요.');
       out.goal = g;
     }
     for (const key of Object.keys(raw.days)) {
@@ -183,6 +215,6 @@
   root.Core = {
     MEALS, DEFAULT_CYCLE, OPEN_MAX, dateKey, isKey, addDays, diffDays, weekday, label,
     parseWeight, parseKcal, kg, emptyData, weights, dayKcal, hasMeals, setWeight, setMeal,
-    sortPeriods, shownEnd, periodOn, openPeriod, checkPeriod, cycleStats, prediction, sanitize,
+    sortPeriods, shownEnd, periodOn, openPeriod, checkPeriod, cycleStats, prediction, forecast, sanitize,
   };
 })(globalThis);

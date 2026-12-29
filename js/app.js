@@ -24,6 +24,8 @@
     notice.textContent = Store.error || '';
   }
 
+  const swatch = (cls, text) => h('span', { class: 'lg' }, h('i', { class: cls }), text);
+
   // ---------- 하루 기록 입력 (오늘 화면과 달력 창이 함께 쓴다) ----------
   function dayEditor(key) {
     return [weightField(key), periodField(key), mealFields(key)];
@@ -64,7 +66,7 @@
       const goal = Store.data.goal;
       if (goal != null && base) {
         const left = round1(base.weight - goal);
-        parts.push(left > 0 ? `목표까지 ${left}kg` : '목표에 도달했어요');
+        parts.push(left > 0 ? `희망 몸무게까지 ${C.kg(left)}kg` : '희망 몸무게에 도달했어요');
       }
       sub.textContent = parts.join(' · ');
       sub.hidden = !parts.length;
@@ -73,7 +75,9 @@
     return h('section', { class: 'card' },
       h('h3', {}, h('label', { for: `w-${key}` }, '몸무게')),
       h('div', { class: 'weight-row' }, input, h('span', { class: 'unit' }, 'kg')),
-      err, sub);
+      err, sub,
+      key === ui.today && !refreshSheet && Store.data.goal == null
+        && h('button', { type: 'button', class: 'text-btn', onclick: () => { go('settings'); document.getElementById('goal').focus(); } }, '희망 몸무게 정하기'));
   }
 
   function periodField(key) {
@@ -182,23 +186,37 @@
   // ---------- 오늘 ----------
   function cycleStrip() {
     const p = C.prediction(Store.data.periods, ui.today);
-    if (!p) return h('p', { class: 'lead' }, '최근 생리 시작일을 달력에서 추가하면 주기와 다음 예정일을 보여드려요.');
+    if (!p) return h('p', { class: 'lead' }, '최근 생리 시작일을 달력에서 추가하면 다음 예정일과 가임기를 보여드려요.');
     const last = C.sortPeriods(Store.data.periods).pop();
     const bled = C.diffDays(last.start, C.shownEnd(last, ui.today)) + 1;
     const total = Math.max(p.cycle, p.dayOfCycle);
     const pct = (n) => `${(n / total) * 100}%`;
+    const { windows } = C.forecast(Store.data.periods, ui.today);
+    const current = windows.find((w) => w.start === p.lastStart);
+    const next = windows.find((w) => w.to >= ui.today);
     const when = p.daysUntil > 0 ? `다음 예정일 ${C.label(p.date)} · ${p.daysUntil}일 남음`
       : p.daysUntil === 0 ? '오늘이 예정일이에요'
       : `예정일(${C.label(p.date)})에서 ${-p.daysUntil}일 지났어요`;
     return h('section', { class: 'cycle' },
       h('p', { class: 'cycle-day' }, `주기 ${p.dayOfCycle}일째`),
       h('div', { class: 'cycle-bar', 'aria-hidden': 'true' },
+        h('i', { class: 'fertile-part', style: `left:${pct(C.diffDays(p.lastStart, current.from))};width:${pct(C.diffDays(current.from, current.to) + 1)}` }),
         h('i', { class: 'bled', style: `width:${pct(bled)}` }),
         h('i', { class: 'here', style: `left:${pct(p.dayOfCycle - 0.5)}` })),
-      h('p', { class: 'sub' }, when),
-      h('p', { class: 'sub' }, basis(p)));
+      h('ul', { class: 'facts' },
+        h('li', {}, h('i', { class: 'key-soon' }), when),
+        next ? [
+          h('li', {}, h('i', { class: 'key-fertile' }), `${next.from <= ui.today ? '지금 가임기예요' : '다음 가임기'} · ${C.label(next.from)} ~ ${C.label(next.to)}`),
+          h('li', {}, h('i', { class: 'key-ovul' }), ovulationText(next.ovulation)),
+        ] : h('li', {}, h('i', { class: 'key-fertile' }), '생리 시작일을 기록하면 다음 가임기를 계산해요.')),
+      h('p', { class: 'sub' }, `${basis(p)} ${CAUTION}${p.cycle < 21 || p.cycle > 35 ? ' 주기가 21~35일을 벗어나면 차이가 더 커질 수 있어요.' : ''}`));
   }
-  const basis = (p) => (p.assumed ? `기록이 부족해서 ${p.cycle}일 주기로 가정했어요.` : `최근 ${p.used}번의 평균 주기 ${p.cycle}일 기준이에요.`)
+  const CAUTION = '배란일과 가임기는 예상치라 실제와 다를 수 있어요. 피임 기준으로 쓰지 마세요.';
+  function ovulationText(key) {
+    const n = C.diffDays(ui.today, key);
+    return n === 0 ? '오늘이 예상 배란일이에요' : `예상 배란일 ${C.label(key)} · ${n > 0 ? `${n}일 남음` : `${-n}일 지남`}`;
+  }
+  const basis = (p) => (p.assumed ? `기록이 부족해서 ${p.cycle}일 주기로 가정했어요.` : p.used === 1 ? `지난 주기 ${p.cycle}일 기준이에요.` : `최근 ${p.used}번의 평균 주기 ${p.cycle}일 기준이에요.`)
     + (p.skipped ? ' 간격이 15일보다 짧거나 60일보다 긴 구간은 뺐어요.' : '');
 
   const viewToday = () => [h('h1', {}, longDate(ui.today)), cycleStrip(), ...dayEditor(ui.today)];
@@ -226,14 +244,14 @@
     drawChart = () => {
       const { goalHidden } = weightChart(box, { points, periods: Store.data.periods, goal: Store.data.goal, from, today: ui.today });
       note.hidden = !goalHidden;
-      note.textContent = `목표 ${Store.data.goal}kg은 지금 몸무게와 차이가 커서 그래프에 표시하지 않았어요.`;
+      note.textContent = `희망 몸무게 ${C.kg(Store.data.goal)}kg은 지금 몸무게와 차이가 커서 그래프에 표시하지 않았어요.`;
     };
     out.push(
       h('section', { class: 'card' },
         h('p', { class: 'figure' }, C.kg(last.weight), h('span', { class: 'unit' }, 'kg')),
         h('p', { class: 'sub' }, points.length > 1 ? `${C.label(first.date)}보다 ${signed(diff)}kg` : `${C.label(last.date)} 기록`),
         box,
-        h('p', { class: 'legend' }, h('span', { class: 'key-line' }), '몸무게', h('span', { class: 'key-period' }), '생리 기간'),
+        h('p', { class: 'legend' }, swatch('key-line', '몸무게'), swatch('key-period', '생리 기간')),
         note),
       h('p', { class: 'hint' }, '생리 전후에는 붓기 때문에 몸무게가 잠시 늘기도 해요. 생리 기간에 생긴 변화는 며칠 더 지켜보세요.'),
       h('details', { class: 'card' }, h('summary', {}, `기록 ${points.length}개 보기`),
@@ -255,7 +273,8 @@
     const first = `${ui.month}-01`;
     const days = C.diffDays(first, `${shiftMonth(ui.month, 1)}-01`);
     const pr = C.prediction(data.periods, ui.today);
-    const expected = (k) => pr && pr.daysUntil >= 0 && k > ui.today && k >= pr.date && k < C.addDays(pr.date, pr.length || 1);
+    const ahead = C.forecast(data.periods, ui.today);
+    const expected = (k) => k > ui.today && ahead.periods.some((q) => q.start <= k && k <= q.end);
     const move = (n) => { ui.month = shiftMonth(ui.month, n); render(); };
     const cells = [];
     for (let i = 0; i < C.weekday(first); i++) cells.push(h('span', {}));
@@ -264,10 +283,12 @@
       const day = data.days[k];
       const p = C.periodOn(data.periods, k, ui.today);
       const soon = !p && expected(k);
-      const says = [longDate(k), day && day.weight != null && `몸무게 ${day.weight}kg`, p && '생리', soon && '생리 예정', C.hasMeals(day) && '식단 있음'].filter(Boolean).join(', ');
+      const win = ahead.windows.find((w) => w.from <= k && k <= w.to);
+      const ovul = win && win.ovulation === k;
+      const says = [longDate(k), day && day.weight != null && `몸무게 ${day.weight}kg`, p && '생리', soon && '생리 예정', ovul ? '배란 예상일' : win && '가임기 예상', C.hasMeals(day) && '식단 있음'].filter(Boolean).join(', ');
       cells.push(h('button', {
         type: 'button', 'aria-label': says, disabled: k > ui.today, 'aria-current': k === ui.today ? 'date' : null,
-        class: ['cell', p && 'on', p && p.start === k && 'start', p && C.shownEnd(p, ui.today) === k && 'end', soon && 'soon'].filter(Boolean).join(' '),
+        class: ['cell', p && 'on', p && p.start === k && 'start', p && C.shownEnd(p, ui.today) === k && 'end', soon && 'soon', win && 'fertile', win && win.from === k && 'f-start', win && win.to === k && 'f-end', ovul && 'ovul'].filter(Boolean).join(' '),
         onclick: () => daySheet(k),
       }, h('b', {}, String(i + 1)), h('small', {}, day && day.weight != null ? C.kg(day.weight) : ''), h('i', { class: C.hasMeals(day) ? 'dot' : 'dot off' })));
     }
@@ -280,7 +301,8 @@
       h('section', { class: 'card cal' },
         h('div', { class: 'grid dow', 'aria-hidden': 'true' }, DOW.map((d) => h('span', {}, d))),
         h('div', { class: 'grid' }, cells),
-        h('p', { class: 'legend' }, h('span', { class: 'key-period' }), '생리', h('span', { class: 'key-soon' }), '예정', h('span', { class: 'dot' }), '식단')),
+        h('p', { class: 'legend' }, swatch('key-period', '생리'), swatch('key-soon', '생리 예정'), swatch('key-fertile', '가임기'), swatch('key-ovul', '배란 예상일'), swatch('dot', '식단')),
+        pr && h('p', { class: 'sub note' }, `배란일은 다음 생리 시작 14일 전으로 계산해요. ${CAUTION}`)),
       h('section', { class: 'card' },
         h('div', { class: 'card-head' }, h('h3', {}, '생리 기록'), h('button', { type: 'button', class: 'text-btn', onclick: () => periodSheet(null) }, '기간 추가')),
         pr && h('p', { class: 'sub' }, basis(pr)),
@@ -305,15 +327,24 @@
       oninput: () => {
         const v = C.parseWeight(goal.value);
         if (v === undefined) return;
-        err.hidden = true; Store.data.goal = v; commit();
+        err.hidden = true; Store.data.goal = v; commit(); showLeft();
       },
       onchange: () => { err.hidden = C.parseWeight(goal.value) !== undefined; },
     });
+    const left = h('p', { class: 'sub' });
+    const showLeft = () => {
+      const now = C.weights(Store.data).pop();
+      const g = Store.data.goal;
+      const diff = now && g != null ? round1(now.weight - g) : null;
+      left.textContent = diff == null ? '정해 두면 오늘 화면과 그래프에 함께 보여요.'
+        : diff > 0 ? `지금 ${C.kg(now.weight)}kg · ${C.kg(diff)}kg 남았어요.` : `지금 ${C.kg(now.weight)}kg · 희망 몸무게에 도달했어요.`;
+    };
+    showLeft();
     const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => { importFile(file.files[0]); file.value = ''; } });
     return [
       h('h1', {}, '설정'),
       h('section', { class: 'card' },
-        h('div', { class: 'field' }, h('label', { for: 'goal' }, '목표 몸무게'), h('div', { class: 'with-unit' }, goal, h('span', { class: 'unit' }, 'kg'))), err),
+        h('div', { class: 'field' }, h('label', { for: 'goal' }, '희망 몸무게'), h('div', { class: 'with-unit' }, goal, h('span', { class: 'unit' }, 'kg'))), err, left),
       h('section', { class: 'card' },
         h('h3', {}, '백업'),
         h('p', {}, '기록은 이 기기의 브라우저에만 저장돼요. 브라우저 데이터를 지우면 기록도 사라지니 가끔 파일로 내보내 두세요.'),

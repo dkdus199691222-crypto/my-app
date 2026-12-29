@@ -15,7 +15,7 @@
     const W = Math.max(280, Math.round(box.clientWidth));
     const values = points.map((p) => p.weight);
     let lo = Math.min(...values), hi = Math.max(...values);
-    // 목표가 멀면 축에 넣지 않는다. 넣으면 하루하루의 변화가 납작해져 보이지 않는다.
+    // 희망 몸무게가 멀면 축에 넣지 않는다. 넣으면 하루하루의 변화가 납작해져 보이지 않는다.
     const room = Math.max(3, hi - lo);
     const showGoal = goal != null && goal >= lo - room && goal <= hi + room;
     if (showGoal) { lo = Math.min(lo, goal); hi = Math.max(hi, goal); }
@@ -52,7 +52,7 @@
       const gy = y(goal);
       svg.append(
         s('line', { class: 'c-goal', x1: LEFT, x2: W - RIGHT, y1: gy, y2: gy }),
-        s('text', { class: 'c-label c-halo', x: LEFT + 4, y: gy - 6 }, `목표 ${goal}kg`));
+        s('text', { class: 'c-label c-halo', x: LEFT + 4, y: gy - 6 }, `희망 ${goal}kg`));
     }
 
     const last = points[points.length - 1];
